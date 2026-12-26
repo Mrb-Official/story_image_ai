@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StoryFlow Studio</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light;--bg:#fff;--panel:#fff;--line:#e8e8ec;--text:#141418;--mute:#6d6d76;--accent:#141418}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.5 Manrope,system-ui,sans-serif;display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100vh}
+nav{background:#111114;color:#fff;position:sticky;top:0;height:100vh;padding:22px 14px;display:flex;flex-direction:column;gap:4px}
+nav b{font-size:18px;font-weight:800;padding:0 10px 22px}
+nav span{display:flex;justify-content:space-between;padding:10px 12px;border-radius:10px;font-weight:700}
+.on{background:#ffffff1a}
+.soon{color:#9a9aa3}
+.soon small{border:1px solid #34343a;border-radius:99px;padding:0 8px;font-size:11px}
+main{padding:28px clamp(16px,4vw,44px)}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin-bottom:24px}
+h1{font-size:28px;font-weight:800;letter-spacing:-.02em}
+p{color:var(--mute)}
+nav button{background:#fff;color:#111114}
+.tools{display:flex;flex-direction:column;gap:8px;margin-top:auto}
+#msg{margin-bottom:4px}
+input,button,.dl{font:inherit;border-radius:10px;padding:10px 14px}
+input{width:100%;background:#1c1c21;border:1px solid #34343a;color:#fff}
+button,.dl{background:var(--accent);color:#fff;border:0;font-weight:800;cursor:pointer;text-decoration:none;text-align:center}
+button:disabled{opacity:.45;cursor:default}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:18px;margin-top:16px}
+figure{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:8px;display:flex;flex-direction:column;gap:8px}
+figure img,.wait{width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:10px}
+figcaption{font-weight:700;padding:0 4px}
+.wait{display:grid;place-content:center;text-align:center;color:var(--mute);background:linear-gradient(110deg,#f4f4f6 30%,#fff 50%,#f4f4f6 70%) 0 0/250% 100%;animation:shine 2s linear infinite}
+@keyframes shine{to{background-position:-250% 0}}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){.wait{animation:none}}
+@media(max-width:700px){body{display:block}nav{flex-direction:row;flex-wrap:wrap;align-items:center;padding:10px;position:static;height:auto}.tools{width:100%;flex-direction:row}nav b{padding:0 auto 0 6px;margin-right:auto}#grid{grid-template-columns:repeat(2,1fr);gap:10px}}
+</style>
+<nav>
+  <b>StoryFlow</b>
+  <span class="on">Story images</span>
+  <span class="soon">Video <small>Soon</small></span>
+  <div class="tools" id="tools" hidden>
+    <input id="url" aria-label="Store address">
+    <button id="make">Create 5 more</button>
+  </div>
+</nav>
+<main>
+  <p id="msg" role="status"></p>
+  <div id="grid"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
+let seen = '', first = true, error = '';
+$('url').value = localStorage.store || 'eternea.in';
+
+async function generate() {
+  $('make').disabled = true; error = '';
+  localStorage.store = $('url').value.trim();
+  const r = await fetch('/api/generate', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ store: localStorage.store }) });
+  if (!r.ok) error = 'Could not start. ' + (await r.json()).error;
+  else localStorage.started = '1';
+  await refresh();
+}
+
+function card(x) {
+  const src = `/jobs/${x.id}/story.png`, f = el('figure', {});
+  const view = el('a', { href: src, target: '_blank' });
+  view.append(el('img', { src, alt: x.look || 'Story image', loading: 'lazy' }));
+  f.append(view, el('figcaption', { textContent: x.look || 'Earlier story' }),
+    el('a', { className: 'dl', href: src, download: `story-${x.id}.png`, textContent: 'Download' }));
+  return f;
+}
+
+async function refresh() {
+  const g = await (await fetch('/api/gallery')).json();
+  $('tools').hidden = !g.local;
+  $('make').disabled = g.pending > 0;
+  const state = g.images.map(x => x.id).join() + '|' + g.pending;
+  if (state !== seen) {
+    seen = state;
+    const waiting = Array.from({ length: g.pending }, (_, i) => {
+      const f = el('figure', {});
+      f.append(el('div', { className: 'wait', textContent: i ? 'In queue' : 'Creating…' }));
+      return f;
+    });
+    $('grid').replaceChildren(...waiting, ...g.images.map(card));
+  }
+  $('msg').textContent = error || (g.pending ? `${g.pending} still to make. They appear one by one.`
+    : g.failed ? `${g.failed} failed. Check agent.log in the jobs folder.`
+    : `${g.images.length} ready to download.`);
+  if (first) {
+    first = false;
+    if (g.local && !g.pending && !localStorage.started) await generate();
+  }
+}
+(async function loop() {
+  try { await refresh(); } catch { $('msg').textContent = 'Cannot reach the server. Is it running?'; }
+  setTimeout(loop, 4000);
+})();
+</script>
+</html>
